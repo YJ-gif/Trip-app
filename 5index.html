@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>旅。京都大阪 (協作版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'jp-bg': '#fdfcf8',
+                        'jp-card': '#ffffff',
+                        'jp-text': '#4a4a4a',
+                        'jp-sub': '#8e8e8e',
+                        'jp-apricot': '#eeccb3',
+                        'jp-apricot-dark': '#dba889',
+                        'jp-sand': '#e6e2d3',
+                        'jp-accent': '#c98a7d',
+                    },
+                    fontFamily: {
+                        sans: ['"Zen Maru Gothic"', '"Noto Sans TC"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Zen Maru Gothic', 'Noto Sans TC', sans-serif; background-color: #fdfcf8; color: #4a4a4a; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom, 20px); }
+        .scrolling-wrapper { -webkit-overflow-scrolling: touch; }
+        input[type="date"]::-webkit-inner-spin-button, input[type="date"]::-webkit-calendar-picker-indicator { background: transparent; bottom: 0; color: transparent; cursor: pointer; height: auto; left: 0; position: absolute; right: 0; top: 0; width: auto; opacity: 0; }
+        .spin-anim { animation: spin 1s linear infinite; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        .ai-sparkle { animation: sparkle 2s infinite ease-in-out; }
+        @keyframes sparkle { 0% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.2); opacity: 0.8; } 100% { transform: scale(1); opacity: 1; } }
+        .cursor-pointer:hover { opacity: 0.8; }
+    </style>
+</head>
+<body class="bg-[#fdfcf8] h-[100dvh] w-full overflow-hidden text-jp-text">
+
+    <div id="app" class="h-full flex flex-col max-w-md mx-auto bg-jp-bg shadow-2xl relative overflow-hidden ring-1 ring-black/5">
+        
+        <!-- Header -->
+        <header class="flex-none bg-jp-bg/90 backdrop-blur-sm z-20 px-5 py-4 pt-safe flex justify-between items-center sticky top-0">
+            <h1 @click="showSetupWizard = true" class="text-xl font-bold tracking-widest text-jp-text flex items-center gap-2 truncate max-w-[60%] cursor-pointer hover:text-jp-accent transition" title="點擊修改目的地">
+                <span v-if="currentTab === 'itinerary'" class="text-jp-accent">旅。{{ appSettings.destination || '規劃中' }} <i class="fa-solid fa-pen text-xs opacity-50 ml-1"></i></span>
+                <span v-else-if="currentTab === 'split'" class="text-jp-accent">分帳本</span>
+                <span v-else-if="currentTab === 'preparation'" class="text-jp-accent">準備清單</span>
+                <span v-else class="text-jp-accent">案内所</span>
+                
+                <!-- Sync Status Indicator (Click to see error) -->
+                <span v-if="firebaseStatus === 'connected'" class="w-2 h-2 flex-shrink-0 rounded-full bg-green-400 animate-pulse" title="已連線同步中"></span>
+                <span v-else-if="firebaseStatus === 'saving'" class="text-[10px] text-jp-sub animate-pulse"><i class="fa-solid fa-cloud-arrow-up"></i></span>
+                <button v-else @click.stop="showErrorDetails" class="w-4 h-4 flex-shrink-0 flex items-center justify-center rounded-full bg-red-100 border border-red-300 animate-bounce" title="連線異常">
+                    <span class="w-2 h-2 rounded-full bg-red-500"></span>
+                </button>
+            </h1>
+            
+            <div class="flex gap-2 items-center flex-shrink-0">
+                <button v-if="currentTab === 'itinerary'" @click="openAIItineraryModal" class="bg-gradient-to-r from-jp-apricot-dark to-jp-accent text-white text-[10px] font-bold px-3 py-1.5 rounded-full shadow-sm flex items-center gap-1 hover:shadow-md transition">
+                    <i class="fa-solid fa-wand-magic-sparkles text-white ai-sparkle"></i> AI 排程
+                </button>
+
+                <button @click="showConfigModal = true" class="text-xs text-jp-sub hover:text-jp-accent transition px-2 py-1 rounded-full">
+                    <i class="fa-solid fa-gear"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar bg-jp-bg pb-32 relative flex flex-col">
+            <transition name="fade" mode="out-in">
+                
+                <!-- 1. 行程 Tab -->
+                <div v-if="currentTab === 'itinerary'" key="itinerary" class="flex flex-col h-full">
+                    
+                    <!-- Date Picker -->
+                    <div class="px-4 mb-2 flex-none z-10">
+                        <div class="flex space-x-3 overflow-x-auto no-scrollbar scrolling-wrapper py-2 px-1">
+                            <button 
+                                v-for="(day, index) in itinerary" 
+                                :key="day.id"
+                                @click="switchDay(index)"
+                                :class="selectedDayIndex === index ? 'bg-jp-apricot text-white shadow-md transform scale-105' : 'bg-white text-jp-sub border border-jp-sand'"
+                                class="flex-shrink-0 w-16 h-20 rounded-2xl flex flex-col items-center justify-center transition-all duration-300 snap-start relative overflow-hidden"
+                            >
+                                <span class="text-[10px] font-medium opacity-80 mb-0.5 z-10">DAY {{ index + 1 }}</span>
+                                <span class="text-lg font-bold font-sans leading-none z-10">{{ formatDate(day.date) }}</span>
+                                <div v-if="selectedDayIndex === index" class="absolute -bottom-4 -right-4 w-10 h-10 bg-white/20 rounded-full"></div>
+                            </button>
+                            <button @click="addDay" class="flex-shrink-0 w-16 h-20 rounded-2xl border-2 border-dashed border-jp-apricot text-jp-apricot flex flex-col items-center justify-center hover:bg-orange-50 transition-colors">
+                                <i class="fa-solid fa-plus text-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Weather -->
+                    <div class="px-5 mb-2" v-if="currentDayHourlyWeather.length > 0">
+                        <div class="flex justify-between items-center mb-1 px-1">
+                            <div class="flex items-center gap-1.5 text-[10px] text-jp-sub font-bold">
+                                <i class="fa-solid fa-location-dot text-jp-apricot"></i>
+                                <span>{{ weatherLocationName }}</span>
+                                <button @click="handleWeatherClick" class="text-xs text-blue-400 hover:underline ml-1">
+                                    <i class="fa-solid" :class="locationLoading ? 'fa-spinner fa-spin' : 'fa-rotate-right'"></i> {{ locationLoading ? '定位中' : (usingLocalWeather ? '切換定位' : '重新定位') }}
+                                </button>
+                            </div>
+                            <span class="text-[10px] text-jp-sub opacity-70">{{ currentDay.date || '今日' }} 預報</span>
+                        </div>
+                        <div class="flex space-x-3 overflow-x-auto no-scrollbar scrolling-wrapper py-2">
+                            <div v-for="(hour, idx) in currentDayHourlyWeather" :key="idx" 
+                                 class="flex-shrink-0 flex flex-col items-center justify-center w-14 h-16 bg-white border border-jp-sand/50 rounded-xl shadow-sm">
+                                <span class="text-[10px] text-jp-sub font-mono">{{ hour.timeStr }}</span>
+                                <i :class="getWeatherIconClass(hour.code)" class="text-lg my-0.5 text-jp-accent"></i>
+                                <span class="text-xs font-bold text-jp-text">{{ hour.temp }}°</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-5 mb-2 text-center" v-else-if="currentDay && currentDay.date">
+                        <div class="bg-white border border-dashed border-jp-sand rounded-xl p-2 text-[10px] text-jp-sub">
+                            尚無 {{ currentDay.date }} 的詳細氣象資料 (僅提供7日內預報)
+                        </div>
+                    </div>
+
+                    <!-- Itinerary Content (List Only) -->
+                    <div class="flex-1 px-5 pt-2 pb-6 min-h-[50vh] relative">
+                        <div class="space-y-0 animate-slide-up pb-20">
+                            <div v-if="itinerary.length > 0">
+                                <div class="flex justify-between items-end border-b border-jp-sand pb-2 mb-6">
+                                    <div class="w-full mr-2">
+                                        <div class="flex justify-between items-center mb-1">
+                                            <label class="text-[10px] text-jp-accent tracking-wider font-bold">THEME</label>
+                                            <div class="relative group">
+                                                <div class="flex items-center gap-1 text-xs text-jp-sub bg-jp-bg px-2 py-0.5 rounded border border-jp-sand group-hover:border-jp-apricot transition cursor-pointer">
+                                                    <i class="fa-regular fa-calendar"></i>
+                                                    <span>{{ currentDay.date || '設定日期' }}</span>
+                                                </div>
+                                                <input type="date" v-model="currentDay.date" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full">
+                                            </div>
+                                        </div>
+                                        <input v-model="currentDay.title" class="text-xl font-bold text-jp-text bg-transparent focus:outline-none w-full placeholder-jp-sand" placeholder="輸入今日主題...">
+                                    </div>
+                                    <button @click="removeDay(selectedDayIndex)" class="text-jp-sub hover:text-red-400 text-sm p-2 mb-1 flex-shrink-0" v-if="itinerary.length > 1">
+                                        <i class="fa-regular fa-trash-can"></i>
+                                    </button>
+                                </div>
+
+                                <div v-if="!currentDay.activities || currentDay.activities.length === 0" class="py-12 text-center text-jp-sub bg-white rounded-3xl border border-jp-sand/50">
+                                    <p class="mb-3 text-lg">🍵</p>
+                                    <p class="text-sm font-light">這天還沒有安排行程</p>
+                                    <button @click="addActivity" class="mt-4 text-jp-accent text-sm font-medium border-b border-jp-accent pb-0.5">新增第一個行程</button>
+                                </div>
+
+                                <div v-else class="relative">
+                                    <div class="absolute left-[20px] top-4 bottom-4 w-[2px] bg-jp-sand/50 z-0"></div>
+                                    <div v-for="(item, itemIndex) in currentDay.activities" :key="item.id" class="relative z-10 group">
+                                        <!-- Card -->
+                                        <div class="flex items-start mb-0 pl-1">
+                                            <div class="flex-shrink-0 w-10 flex justify-center pt-4">
+                                                <div class="w-3.5 h-3.5 rounded-full border-2 border-white bg-jp-apricot shadow-sm z-20"></div>
+                                            </div>
+                                            <div class="flex-1 bg-white rounded-2xl shadow-[0_2px_15px_-3px_rgba(0,0,0,0.05)] border border-slate-50 transition-all hover:shadow-md flex overflow-hidden mb-2">
+                                                <div class="w-10 bg-orange-50 flex flex-col items-center justify-center text-jp-accent flex-shrink-0 gap-1 border-r border-orange-100">
+                                                     <i :class="getCategoryIcon(item.place, item.note)" class="text-lg"></i>
+                                                </div>
+                                                <div class="p-3 flex-1 min-w-0">
+                                                    <div class="flex justify-between items-start mb-2">
+                                                        <div class="flex items-center gap-2">
+                                                            <input type="time" v-model="item.time" class="bg-jp-sand/30 rounded px-1.5 py-0.5 text-xs font-bold text-jp-text border-none focus:ring-0">
+                                                            <div class="flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-400 rounded-full text-[10px]">
+                                                                <i class="fa-solid fa-temperature-half"></i>
+                                                                <span>{{ getWeatherForPlace(item.place) }}°C</span>
+                                                            </div>
+                                                        </div>
+                                                        <button @click="removeActivity(itemIndex)" class="text-jp-sand hover:text-red-300 transition p-1"><i class="fa-solid fa-xmark"></i></button>
+                                                    </div>
+                                                    <input v-model="item.place" placeholder="地點 (如: 清水寺)" class="w-full text-lg font-bold text-jp-text bg-transparent focus:outline-none mb-1 placeholder-jp-sub/50">
+                                                    <input v-model="item.note" placeholder="備註..." class="w-full text-sm text-jp-sub bg-transparent focus:outline-none placeholder-jp-sand">
+                                                    <div class="mt-4 flex gap-2" v-if="item.place">
+                                                        <a :href="getGoogleMapsLink(item.place)" target="_blank" class="flex-1 py-2 rounded-xl bg-[#f7f7f7] text-jp-text text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-jp-apricot hover:text-white transition group/btn"><i class="fa-solid fa-location-arrow text-jp-sub group-hover/btn:text-white"></i> 導航</a>
+                                                        <a :href="getGoogleSearchLink(item.place)" target="_blank" class="w-10 flex items-center justify-center rounded-xl bg-[#f7f7f7] text-jp-sub hover:bg-white hover:text-jp-accent border border-transparent hover:border-jp-accent transition"><i class="fa-brands fa-google"></i></a>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- Transit -->
+                                        <div v-if="itemIndex < currentDay.activities.length - 1" class="flex items-center my-2 pl-1">
+                                            <div class="flex-shrink-0 w-10 flex justify-center"><div class="w-1.5 h-1.5 rounded-full bg-jp-sand"></div></div>
+                                            <div @click="openTransitModal(item, itemIndex)" class="flex-1 ml-2 mr-1 bg-white border border-dashed border-jp-sand hover:border-jp-apricot rounded-xl p-2 flex items-center gap-3 cursor-pointer group/transit shadow-sm transition-all hover:shadow-md hover:bg-orange-50/50">
+                                                <div class="w-8 h-8 rounded-full bg-jp-bg flex items-center justify-center text-jp-sub group-hover/transit:text-jp-accent group-hover/transit:bg-white transition-colors">
+                                                    <i v-if="item.transit?.mode" :class="getTransitIconClass(item.transit.mode)"></i>
+                                                    <i v-else class="fa-solid fa-arrow-down text-xs"></i>
+                                                </div>
+                                                <div class="flex-1 flex flex-col justify-center">
+                                                    <span v-if="item.transit?.text" class="text-xs font-bold text-jp-text">{{ item.transit.text }}</span>
+                                                    <span v-else class="text-[10px] text-jp-sub">設定交通 ({{ item.place }} ➔ {{ currentDay.activities[itemIndex+1].place || '下個地點' }})</span>
+                                                </div>
+                                                <a v-if="item.place && currentDay.activities[itemIndex+1].place" @click.stop :href="`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(item.place)}&destination=${encodeURIComponent(currentDay.activities[itemIndex+1].place)}&travelmode=transit`" target="_blank" class="w-8 h-8 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center hover:bg-blue-500 hover:text-white transition shadow-sm"><i class="fa-solid fa-diamond-turn-right text-xs"></i></a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button @click="addActivity" class="ml-12 mt-4 text-xs text-jp-sub hover:text-jp-accent flex items-center gap-2 py-3 px-4 rounded-xl border border-dashed border-jp-sand hover:border-jp-accent hover:bg-white transition bg-transparent w-fit cursor-pointer"><i class="fa-solid fa-plus"></i> 新增行程</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 分帳 Tab -->
+                <div v-if="currentTab === 'split'" key="split" class="p-5 space-y-6">
+                    <div class="flex gap-3">
+                        <div class="flex-1 bg-white rounded-3xl p-4 shadow-sm border border-jp-sand/30 flex flex-col justify-center">
+                            <div class="flex justify-between items-center mb-1">
+                                <label class="text-[10px] text-jp-sub font-bold">匯率設定 ({{appSettings.currencyCode}} → TWD)</label>
+                                <button @click="fetchExchangeRate" class="text-[10px] text-jp-accent hover:text-jp-apricot-dark flex items-center gap-1" :disabled="rateLoading"><i class="fa-solid fa-rotate" :class="{'spin-anim': rateLoading}"></i></button>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <i class="fa-solid fa-arrow-right-arrow-left text-jp-apricot text-xs"></i>
+                                <input type="number" step="0.001" v-model="exchangeRate" class="w-full bg-slate-50 rounded-lg px-2 py-1 text-sm font-bold text-jp-text focus:outline-none focus:ring-1 focus:ring-jp-apricot" placeholder="0.215">
+                            </div>
+                            <div class="text-[10px] text-jp-sub mt-1 text-right" v-if="rateLastUpdated">
+                                更新於: {{ rateLastUpdated }}
+                            </div>
+                        </div>
+                        <button @click="showMemberModal = true" class="w-16 bg-white rounded-3xl shadow-sm border border-jp-sand/30 flex flex-col items-center justify-center gap-1 hover:bg-jp-sand/10 transition">
+                            <div class="flex -space-x-2"><div class="w-6 h-6 rounded-full bg-jp-apricot text-white flex items-center justify-center text-[10px] ring-2 ring-white">{{ members.length }}</div></div>
+                            <span class="text-[10px] text-jp-sub font-bold">成員</span>
+                        </button>
+                    </div>
+                    <!-- Settlement & List... -->
+                    <div class="bg-jp-text rounded-3xl p-6 text-white shadow-xl shadow-gray-200">
+                        <h3 class="text-jp-sand text-xs mb-4 tracking-widest uppercase flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-jp-apricot"></span> Settlement (TWD)</h3>
+                        <div v-if="debts.length === 0" class="text-center py-4 text-gray-400 font-light text-sm">目前帳目清楚，沒有債務。</div>
+                        <div v-else class="space-y-4">
+                            <div v-for="(debt, idx) in debts" :key="idx" class="flex items-center justify-between text-sm border-b border-gray-700 pb-2 last:border-0 last:pb-0">
+                                <div class="flex items-center gap-3"><span class="font-medium text-jp-apricot"><span v-if="debt.from === '宋鴻德'">🦍 </span>{{ debt.from }}</span><span class="text-gray-500 text-xs">給</span><span class="font-medium text-white"><span v-if="debt.to === '宋鴻德'">🦍 </span>{{ debt.to }}</span></div>
+                                <div class="text-right"><div class="font-mono text-lg tracking-wider">NT${{ formatNumber(Math.round(debt.amount * exchangeRate)) }}</div><div class="text-[10px] text-gray-500">({{appSettings.currencySymbol}}{{ formatNumber(debt.amount) }})</div></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="space-y-3 pb-24">
+                        <div class="flex justify-between items-end px-2 mb-3"><h3 class="font-bold text-jp-text text-sm">消費履歴</h3><span class="text-xs text-jp-sub font-mono">Total: {{appSettings.currencySymbol}}{{ formatNumber(totalExpense) }}</span></div>
+                        <div v-for="exp in sortedExpenses" :key="exp.id" class="bg-white px-4 py-3.5 rounded-2xl border border-slate-50 shadow-sm flex justify-between items-center">
+                            <div><div class="font-bold text-jp-text text-sm">{{ exp.title }}</div><div class="text-[10px] text-jp-sub mt-1"><span class="text-jp-accent"><span v-if="exp.payer === '宋鴻德'">🦍 </span>{{ exp.payer }}</span> 先付</div></div>
+                            <div class="flex flex-col items-end"><span class="font-bold text-jp-text font-mono text-sm">{{appSettings.currencySymbol}}{{ formatNumber(exp.amount) }}</span><button @click="deleteExpense(exp.id)" class="text-[10px] text-red-300 mt-1 hover:text-red-500">刪除</button></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Preparation & 3. Info Tabs -->
+                <div v-if="currentTab === 'preparation'" key="preparation" class="p-5 space-y-6">
+                    <div class="bg-white p-4 rounded-3xl shadow-sm border border-jp-sand/30">
+                        <div class="flex justify-between text-xs text-jp-sub mb-2 font-bold"><span>準備進度</span><span>{{ preparationProgress }}%</span></div>
+                        <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden"><div class="bg-jp-apricot h-3 rounded-full transition-all duration-500" :style="{ width: preparationProgress + '%' }"></div></div>
+                    </div>
+                    <div class="flex gap-2">
+                        <input type="text" v-model="newPrepItem" placeholder="新增準備項目" class="flex-1 bg-white border border-jp-sand rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-jp-apricot transition shadow-sm" @keyup.enter="addPreparationItem">
+                        <button @click="addPreparationItem" class="w-12 h-12 rounded-2xl bg-jp-accent text-white flex items-center justify-center shadow-md hover:bg-jp-apricot-dark transition"><i class="fa-solid fa-plus"></i></button>
+                    </div>
+                    <div class="space-y-3 pb-24">
+                        <div v-for="item in preparationList" :key="item.id" class="bg-white p-4 rounded-2xl border border-jp-sand/30 shadow-sm flex items-center justify-between transition-all group" :class="{'opacity-60 bg-slate-50': item.checked}">
+                            <div class="flex items-center gap-4 cursor-pointer flex-1" @click="togglePreparationItem(item)">
+                                <div class="w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors" :class="item.checked ? 'border-jp-apricot bg-jp-apricot text-white' : 'border-slate-300 text-transparent'"><i class="fa-solid fa-check text-xs"></i></div>
+                                <span class="text-sm font-medium" :class="item.checked ? 'line-through text-jp-sub' : 'text-jp-text'">{{ item.text }}</span>
+                            </div>
+                            <button @click="deletePreparationItem(item.id)" class="text-jp-sand hover:text-red-400 p-2 transition opacity-50 group-hover:opacity-100"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div v-if="currentTab === 'info'" key="info" class="p-5 space-y-5">
+                    <div class="grid grid-cols-2 gap-4">
+                        <a href="https://www.google.com/maps/search/railway+station+near+me" target="_blank" class="bg-white p-5 rounded-3xl shadow-sm border border-jp-sand/30 flex flex-col items-center gap-3 active:scale-95 transition group"><div class="w-12 h-12 bg-green-50 rounded-full flex items-center justify-center text-green-600 text-xl group-hover:bg-green-100 transition"><i class="fa-solid fa-train"></i></div><span class="text-sm font-medium text-jp-text">車站</span></a>
+                        <a :href="`https://translate.google.com/?sl=${appSettings.languageCode}&tl=zh-TW`" target="_blank" class="bg-white p-5 rounded-3xl shadow-sm border border-jp-sand/30 flex flex-col items-center gap-3 active:scale-95 transition group"><div class="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center text-blue-500 text-xl group-hover:bg-blue-100 transition"><i class="fa-solid fa-language"></i></div><span class="text-sm font-medium text-jp-text">翻譯</span></a>
+                    </div>
+                    <div class="bg-white p-5 rounded-3xl shadow-sm border border-jp-sand/30"><h3 class="font-bold text-jp-text text-sm mb-3 flex items-center gap-2"><i class="fa-solid fa-pen-nib text-jp-accent"></i> 備忘錄</h3><textarea v-model="notes" class="w-full h-48 p-4 bg-jp-bg rounded-2xl text-sm text-jp-text border-none focus:ring-1 focus:ring-jp-apricot transition resize-none leading-relaxed" placeholder="記錄..."></textarea></div>
+                </div>
+
+            </transition>
+        </main>
+
+        <!-- FAB (Split Only) -->
+        <button v-if="currentTab === 'split'" @click="showExpenseModal = true" 
+            class="absolute bottom-24 right-6 w-14 h-14 bg-jp-text text-white rounded-full shadow-lg flex items-center justify-center text-2xl hover:scale-110 active:scale-95 transition z-20">
+            <i class="fa-solid fa-plus text-sm"></i>
+        </button>
+
+        <!-- Bottom Nav (Fixed Positioning for Stability) -->
+        <nav class="fixed bottom-0 left-0 right-0 mx-auto max-w-md bg-white/90 backdrop-blur-md border-t border-slate-100 px-6 py-3 pb-safe flex justify-between items-center z-30">
+            <button @click="currentTab = 'itinerary'" :class="currentTab === 'itinerary' ? 'text-jp-accent' : 'text-jp-sub/60'" class="flex flex-col items-center gap-1 w-16 transition-colors">
+                <i class="fa-solid fa-location-dot text-xl mb-1"></i>
+                <span class="text-[10px] font-medium tracking-wide">行程</span>
+            </button>
+            <button @click="currentTab = 'split'" :class="currentTab === 'split' ? 'text-jp-accent' : 'text-jp-sub/60'" class="flex flex-col items-center gap-1 w-16 transition-colors">
+                <i class="fa-solid fa-wallet text-xl mb-1"></i>
+                <span class="text-[10px] font-medium tracking-wide">帳本</span>
+            </button>
+            <button @click="currentTab = 'preparation'" :class="currentTab === 'preparation' ? 'text-jp-accent' : 'text-jp-sub/60'" class="flex flex-col items-center gap-1 w-16 transition-colors">
+                <i class="fa-solid fa-suitcase-rolling text-xl mb-1"></i>
+                <span class="text-[10px] font-medium tracking-wide">準備</span>
+            </button>
+            <button @click="currentTab = 'info'" :class="currentTab === 'info' ? 'text-jp-accent' : 'text-jp-sub/60'" class="flex flex-col items-center gap-1 w-16 transition-colors">
+                <i class="fa-solid fa-compass text-xl mb-1"></i>
+                <span class="text-[10px] font-medium tracking-wide">資訊</span>
+            </button>
+        </nav>
+
+        <!-- Modals -->
+        <!-- Setup Wizard Modal -->
+        <div v-if="showSetupWizard" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+             <div class="bg-white w-full max-w-sm rounded-3xl p-8 shadow-2xl m-4 animate-slide-up">
+                <div class="text-center mb-6">
+                    <div class="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-3 text-3xl">🚀</div>
+                    <h2 class="text-2xl font-bold text-jp-text">開始新的旅程</h2>
+                    <p class="text-sm text-jp-sub mt-1">設定目的地，自動幫您準備好一切</p>
+                </div>
+
+                <div class="space-y-4 mb-6">
+                    <div>
+                        <label class="block text-xs font-bold text-jp-sub mb-1">目的地 (城市或國家)</label>
+                        <input type="text" v-model="setupDestination" placeholder="例如：London, Tokyo, Seoul" class="w-full p-3 bg-slate-50 border-2 border-jp-sand rounded-xl text-lg font-bold text-jp-text focus:border-jp-apricot focus:outline-none text-center">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-jp-sub mb-1">出發日期</label>
+                        <input type="date" v-model="setupDate" class="w-full p-3 bg-slate-50 border-2 border-jp-sand rounded-xl text-center font-bold text-jp-text focus:border-jp-apricot focus:outline-none">
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <button @click="initializeTrip" class="w-full py-3.5 bg-gradient-to-r from-jp-apricot-dark to-jp-accent text-white rounded-xl font-bold text-lg shadow-lg hover:opacity-90 transition flex items-center justify-center gap-2" :disabled="setupLoading">
+                        <i v-if="setupLoading" class="fa-solid fa-circle-notch fa-spin"></i>
+                        <span v-else>建立行程</span>
+                    </button>
+                    <!-- Skip Button -->
+                    <button @click="showSetupWizard = false" class="w-full py-2 text-jp-sub text-xs hover:text-jp-text transition">
+                        跳過，直接進入
+                    </button>
+                </div>
+             </div>
+        </div>
+
+        <!-- Help Modal for Permissions -->
+        <div v-if="showPermissionHelp" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" @click.self="showPermissionHelp = false">
+            <div class="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl m-4 animate-slide-up">
+                <h3 class="text-lg font-bold text-red-500 mb-4 text-center"><i class="fa-solid fa-triangle-exclamation"></i> 權限錯誤：無法儲存</h3>
+                <div class="space-y-3 text-sm text-gray-600">
+                    <p>您的 Firebase 資料庫拒絕了存取請求。通常是因為安全規則尚未開啟。</p>
+                    <p>請至 Firebase Console > Firestore Database > Rules，將規則改為 <code>allow read, write: if true;</code></p>
+                </div>
+                <div class="mt-6 flex gap-2">
+                    <button @click="showPermissionHelp = false" class="flex-1 py-2 bg-gray-200 text-gray-700 rounded-xl font-bold text-sm">我知道了</button>
+                </div>
+            </div>
+        </div>
+        
+        <div v-if="showExpenseModal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/20 backdrop-blur-sm" @click.self="showExpenseModal = false">
+            <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-slide-up">
+                <h3 class="text-lg font-bold text-jp-text mb-2 text-center">新增消費 ({{ appSettings.currencyCode }})</h3>
+                <div class="mb-4 bg-indigo-50 p-3 rounded-xl border border-indigo-100">
+                    <div class="flex items-center gap-2 mb-2"><i class="fa-solid fa-wand-magic-sparkles text-indigo-500"></i><span class="text-xs font-bold text-indigo-600">AI 智慧識別</span></div>
+                    <div class="flex gap-2"><input type="text" v-model="aiExpenseInput" placeholder="例：晚餐 2000 小明付" class="flex-1 text-sm p-2 rounded-lg border-none focus:ring-2 focus:ring-indigo-300" @keyup.enter="parseExpense"><button @click="parseExpense" class="bg-indigo-500 text-white px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap hover:bg-indigo-600 transition" :disabled="aiLoading"><i v-if="aiLoading" class="fa-solid fa-spinner fa-spin"></i><span v-else>識別</span></button></div>
+                </div>
+                <div class="space-y-4">
+                    <input v-model="newExpense.title" placeholder="項目" class="w-full bg-jp-bg border-none rounded-2xl px-5 py-4 text-jp-text focus:ring-1 focus:ring-jp-apricot transition placeholder-jp-sub/50">
+                    <div class="relative"><span class="absolute left-5 top-4 text-jp-sub font-mono">{{ appSettings.currencySymbol }}</span><input type="number" v-model="newExpense.amount" placeholder="0" class="w-full bg-jp-bg border-none rounded-2xl pl-10 pr-5 py-4 text-lg font-mono font-bold text-jp-text focus:ring-1 focus:ring-jp-apricot transition"><div class="absolute right-5 top-4 text-xs text-jp-sub font-medium flex items-center h-full">≈ NT$ {{ Math.round(newExpense.amount * exchangeRate).toLocaleString() }}</div></div>
+                    <div class="grid grid-cols-3 gap-3 items-center"><span class="text-xs text-jp-sub font-bold text-center col-span-1">付款人</span><select v-model="newExpense.payer" class="col-span-2 w-full bg-jp-bg border-none rounded-2xl px-4 py-3 text-sm text-jp-text focus:ring-1 focus:ring-jp-apricot"><option v-for="m in members" :key="m" :value="m">{{ m === '宋鴻德' ? '🦍 ' + m : m }}</option></select></div>
+                    <div><label class="text-xs text-jp-sub font-bold block mb-2 px-1">分攤人</label><div class="flex flex-wrap gap-2"><button v-for="m in members" :key="m" @click="toggleBeneficiary(m)" :class="newExpense.beneficiaries.includes(m) ? 'bg-jp-text text-white' : 'bg-jp-bg text-jp-sub border border-jp-sand'" class="px-4 py-2 rounded-full text-xs font-bold transition-all"><span v-if="m === '宋鴻德'">🦍 </span>{{ m }}</button></div></div>
+                </div>
+                <div class="mt-8 flex gap-3"><button @click="showExpenseModal = false" class="flex-1 py-3.5 text-jp-sub font-bold text-sm rounded-2xl hover:bg-jp-bg transition">取消</button><button @click="addExpense" class="flex-1 py-3.5 bg-jp-apricot text-white font-bold text-sm rounded-2xl shadow-md hover:bg-jp-apricot-dark transition">確認</button></div>
+            </div>
+        </div>
+        
+        <div v-if="showMemberModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm" @click.self="showMemberModal = false">
+            <div class="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl m-4">
+                <h3 class="text-lg font-bold text-jp-text mb-4">編輯成員</h3>
+                <div class="flex gap-2 mb-4"><input v-model="newMemberName" placeholder="輸入名字" class="flex-1 bg-jp-bg border-none rounded-xl px-4 py-3 text-sm focus:ring-1 focus:ring-jp-apricot"><button @click="addMember" class="bg-jp-text text-white px-4 rounded-xl text-sm font-bold hover:bg-gray-800">新增</button></div>
+                <div class="space-y-2 max-h-40 overflow-y-auto pr-2"><div v-for="(m, idx) in members" :key="m" class="flex justify-between items-center bg-jp-bg px-3 py-2.5 rounded-xl"><span class="text-sm font-medium text-jp-text"><span v-if="m === '宋鴻德'">🦍 </span>{{ m }}</span><button v-if="members.length > 2" @click="removeMember(idx)" class="text-jp-sub hover:text-red-400 px-2"><i class="fa-solid fa-times"></i></button></div></div>
+                <button @click="showMemberModal = false" class="mt-6 w-full py-3 bg-jp-apricot text-white rounded-xl text-sm font-bold shadow hover:bg-jp-apricot-dark transition">完成</button>
+            </div>
+        </div>
+
+        <div v-if="showTransitModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" @click.self="closeTransitModal">
+            <div class="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl m-4 animate-slide-up">
+                <h3 class="text-md font-bold text-jp-text mb-4 text-center">設定交通 ({{ currentTransitActivity?.place }} <i class="fa-solid fa-arrow-right text-xs mx-1"></i> {{ currentTransitNextPlace }})</h3>
+                <div class="flex justify-between mb-4 gap-2"><button v-for="t in ['train', 'bus', 'walk', 'taxi']" :key="t" @click="setTransitMode(t)" :class="currentTransitActivity.transit?.mode === t ? 'bg-jp-apricot text-white shadow-md' : 'bg-jp-bg text-jp-sub border border-jp-sand'" class="flex-1 py-3 rounded-xl flex items-center justify-center text-xl transition-all"><i :class="getTransitIconClass(t)"></i></button></div>
+                <div class="mb-4 space-y-3"><div class="relative"><input type="text" v-model="tempTransitText" placeholder="例如：10分" class="w-full bg-jp-bg border border-jp-sand rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-jp-apricot transition text-center font-bold text-jp-text"></div><div class="flex flex-wrap gap-2 justify-center"><button @click="appendTransitText('步行')" class="px-2 py-1 bg-slate-100 rounded text-xs text-slate-600 hover:bg-jp-sand transition">步行</button><button @click="appendTransitText('地鐵')" class="px-2 py-1 bg-slate-100 rounded text-xs text-slate-600 hover:bg-blue-100 hover:text-blue-600 transition">地鐵</button><button @click="appendTransitText('巴士')" class="px-2 py-1 bg-slate-100 rounded text-xs text-slate-600 hover:bg-green-100 hover:text-green-600 transition">巴士</button></div></div>
+                <div class="flex gap-3 mt-4"><button @click="clearTransit" class="flex-1 py-3 text-red-300 font-bold text-sm hover:text-red-500 hover:bg-red-50 rounded-xl transition">清除</button><button @click="saveTransit" class="flex-1 py-3 bg-jp-text text-white rounded-xl font-bold text-sm shadow-lg hover:bg-gray-800 transition">儲存</button></div>
+            </div>
+        </div>
+
+        <div v-if="aiModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" @click.self="aiModalOpen = false">
+            <div class="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl m-4 animate-slide-up relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-jp-apricot via-jp-apricot-dark to-jp-accent"></div>
+                <h3 class="text-lg font-bold text-jp-text mb-4 text-center flex items-center justify-center gap-2"><i class="fa-solid fa-wand-magic-sparkles text-jp-accent"></i> AI 行程規劃</h3>
+                <textarea v-model="aiInput" placeholder="我想去..." class="w-full h-32 p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-100 focus:border-jp-apricot focus:outline-none transition mb-4 resize-none"></textarea>
+                <div class="flex gap-3"><button @click="aiModalOpen = false" class="flex-1 py-3 text-gray-500 font-bold text-sm hover:bg-slate-50 rounded-xl transition">取消</button><button @click="generateItinerary" class="flex-1 py-3 bg-gradient-to-r from-jp-apricot-dark to-jp-accent text-white rounded-xl font-bold text-sm shadow-lg hover:opacity-90 transition flex items-center justify-center gap-2" :disabled="aiLoading"><i v-if="aiLoading" class="fa-solid fa-circle-notch fa-spin"></i><span v-else>生成行程</span></button></div>
+            </div>
+        </div>
+
+        <div v-if="showConfigModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" @click.self="showConfigModal = false">
+            <div class="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl m-4">
+                <h3 class="text-lg font-bold text-jp-text mb-4">資料同步設定</h3>
+                <div v-if="firebaseStatus === 'connected'" class="mb-4 text-center text-green-500 font-bold"><i class="fa-solid fa-check-circle text-2xl mb-2"></i><br>已連線到 Firebase</div>
+                <div v-else class="mb-4">
+                    <p class="text-xs text-jp-sub mb-2">連線失敗 ({{ firebaseErrorMessage }})</p>
+                    <p class="text-xs text-gray-500 mb-2">請確認 Firebase Config 是否正確，並至 Firebase Console 開啟「匿名登入」與「Firestore 權限」。</p>
+                    <textarea v-model="configInput" class="w-full h-32 p-2 text-xs bg-slate-50 border rounded-xl font-mono" placeholder='{ "apiKey": "...", ... }'></textarea>
+                </div>
+                <div class="flex gap-2"><button @click="showConfigModal = false" class="flex-1 py-2 text-gray-500 text-sm">關閉</button><button v-if="firebaseStatus !== 'connected'" @click="saveConfig" class="flex-1 py-2 bg-jp-accent text-white rounded-xl text-sm shadow">儲存並連線</button></div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Use Type Module for Firebase Imports -->
+    <script type="module">
+        import { createApp, ref, computed, watch, onMounted, nextTick } from 'https://unpkg.com/vue@3/dist/vue.esm-browser.js';
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getFirestore, doc, onSnapshot, setDoc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+
+        // --- ========================================== ---
+        // 🔥🔥🔥 請將您的 FIREBASE 設定貼在這裡 (保留大括號) 🔥🔥🔥
+        // --- ========================================== ---
+        const manualFirebaseConfig = {apiKey: "AIzaSyBcPsEVy_858AZbRiKfOydx2-4bxhslK_4",
+  authDomain: "trip-4cf49.firebaseapp.com",
+  projectId: "trip-4cf49",
+  storageBucket: "trip-4cf49.firebasestorage.app",
+  messagingSenderId: "444562353026",
+  appId: "1:444562353026:web:c2389c0ae8908346babd9b",
+  measurementId: "G-KG6R3XW1FW"
+        }; 
+        
+        // Gemini API Key
+        const apiKey = ""; 
+
+        createApp({
+            setup() {
+                const currentTab = ref('itinerary');
+                const showExpenseModal = ref(false);
+                const showMemberModal = ref(false);
+                const showTransitModal = ref(false);
+                const showConfigModal = ref(false);
+                const aiModalOpen = ref(false);
+                const showPermissionHelp = ref(false);
+                const firebasePermissionDenied = ref(false);
+                const showSetupWizard = ref(false);
+                const setupLoading = ref(false);
+                const setupDestination = ref('');
+                const setupDate = ref('');
+
+                const appSettings = ref({
+                    destination: '',
+                    startDate: '',
+                    currencyCode: 'JPY',
+                    currencySymbol: '¥',
+                    languageCode: 'ja',
+                    homeCurrency: 'TWD',
+                    lat: 34.6937,
+                    lon: 135.5023
+                });
+                
+                const itinerary = ref([]);
+                const members = ref(['我', '朋友']);
+                const expenses = ref([]);
+                const preparationList = ref([]);
+                const notes = ref('');
+                const exchangeRate = ref(0.215);
+                const rateLastUpdated = ref('');
+                
+                const selectedDayIndex = ref(0);
+                const viewMode = ref('list');
+                const mapLoading = ref(false);
+                let mapInstance = null;
+                const weatherData = ref({ osaka: null, kyoto: null, local: null, hourly: [] });
+                const showLocalWeather = ref(false);
+                const locationLoading = ref(false);
+                const locationError = ref(null);
+                const usingLocalWeather = ref(false);
+                const aiInput = ref('');
+                const aiLoading = ref(false);
+                const aiExpenseInput = ref('');
+                const rateLoading = ref(false);
+                const currentTransitActivity = ref(null);
+                const currentTransitNextPlace = ref('');
+                const tempTransitText = ref('');
+                const newPrepItem = ref('');
+                const newMemberName = ref('');
+                const newExpense = ref({ title: '', amount: '', payer: '我', beneficiaries: [] });
+                const configInput = ref('');
+
+                const firebaseStatus = ref('disconnected'); 
+                const firebaseErrorMessage = ref('');
+                let db = null;
+                let unsubscribeSnapshot = null;
+                let isRemoteUpdate = false;
+                const APP_ID = 'my-travel-app';
+
+                const showErrorDetails = () => {
+                    if (firebaseErrorMessage.value.includes('permission')) {
+                         showPermissionHelp.value = true;
+                    } else {
+                         alert(firebaseErrorMessage.value || '連線失敗，請檢查設定');
+                         showConfigModal.value = true;
+                    }
+                };
+
+                const resetData = () => {
+                    if(confirm('重置將刪除所有資料，並回到初始設定精靈？(保留 Firebase 連線)')) {
+                        localStorage.removeItem('travel_universal_v1');
+                        // Keep firebase config
+                        location.reload();
+                    }
+                };
+
+                const fetchExchangeRate = async () => {
+                    rateLoading.value = true;
+                    try {
+                        const controller = new AbortController();
+                        const timeoutId = setTimeout(() => controller.abort(), 3000); // 3s timeout
+                        
+                        const res = await fetch(`https://api.exchangerate-api.com/v4/latest/${appSettings.value.currencyCode}`, { signal: controller.signal });
+                        clearTimeout(timeoutId);
+                        const data = await res.json();
+                        if (data && data.rates && data.rates.TWD) {
+                            exchangeRate.value = data.rates.TWD;
+                            const now = new Date();
+                            rateLastUpdated.value = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${now.getMinutes().toString().padStart(2, '0')}`;
+                        }
+                    } catch (e) { console.warn('匯率更新失敗或逾時'); } 
+                    finally { rateLoading.value = false; }
+                };
+
+                const initializeTrip = async () => {
+                    if (!setupDestination.value) return alert('請輸入目的地');
+                    setupLoading.value = true;
+
+                    try {
+                        const controller = new AbortController();
+                        const timeoutId = setTimeout(() => controller.abort(), 3000); // 3s timeout
+                        
+                        const geoRes = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(setupDestination.value)}&format=json&addressdetails=1&limit=1`, { signal: controller.signal });
+                        clearTimeout(timeoutId);
+                        const geoData = await geoRes.json();
+
+                        if (!geoData || geoData.length === 0) {
+                             // Fallback if not found or timeout
+                             throw new Error("Location not found");
+                        }
+
+                        const location = geoData[0];
+                        const countryCode = location.address.country_code || 'us';
+                        
+                        appSettings.value.destination = setupDestination.value;
+                        appSettings.value.startDate = setupDate.value || new Date().toISOString().split('T')[0];
+                        appSettings.value.lat = parseFloat(location.lat);
+                        appSettings.value.lon = parseFloat(location.lon);
+
+                        const mappings = {
+                            'jp': { curr: 'JPY', sym: '¥', lang: 'ja' },
+                            'us': { curr: 'USD', sym: '$', lang: 'en' },
+                            'gb': { curr: 'GBP', sym: '£', lang: 'en' },
+                            'kr': { curr: 'KRW', sym: '₩', lang: 'ko' },
+                            'cn': { curr: 'CNY', sym: '¥', lang: 'zh-CN' },
+                            'tw': { curr: 'TWD', sym: 'NT$', lang: 'zh-TW' },
+                            'fr': { curr: 'EUR', sym: '€', lang: 'fr' },
+                            'de': { curr: 'EUR', sym: '€', lang: 'de' },
+                            'it': { curr: 'EUR', sym: '€', lang: 'it' },
+                            'es': { curr: 'EUR', sym: '€', lang: 'es' },
+                            'th': { curr: 'THB', sym: '฿', lang: 'th' },
+                            'vn': { curr: 'VND', sym: '₫', lang: 'vi' },
+                        };
+                        
+                        const defaults = mappings[countryCode] || { curr: 'USD', sym: '$', lang: 'en' };
+                        appSettings.value.currencyCode = defaults.curr;
+                        appSettings.value.currencySymbol = defaults.sym;
+                        appSettings.value.languageCode = defaults.lang;
+
+                        itinerary.value = [{ id: Date.now(), date: appSettings.value.startDate, title: 'Day 1', activities: [] }];
+                        preparationList.value = [
+                            { id: 1, text: '護照', checked: false },
+                            { id: 2, text: '外幣現金', checked: false },
+                            { id: 3, text: '網卡/Roaming', checked: false },
+                            { id: 4, text: '充電器/轉接頭', checked: false }
+                        ];
+
+                        fetchExchangeRate(); // Fire and forget
+                        fetchWeather();
+
+                        showSetupWizard.value = false;
+                        saveData(true);
+
+                    } catch (e) {
+                        console.warn("Setup API Error or Timeout, using fallback", e);
+                        // Manual Fallback
+                        appSettings.value.destination = setupDestination.value;
+                        appSettings.value.startDate = setupDate.value || new Date().toISOString().split('T')[0];
+                        // Default fallback
+                        itinerary.value = [{ id: Date.now(), date: appSettings.value.startDate, title: 'Day 1', activities: [] }];
+                        showSetupWizard.value = false;
+                        saveData(true);
+                    } finally {
+                        setupLoading.value = false;
+                    }
+                };
+
+                const initApp = async () => {
+                    let config = null;
+                    if (typeof __firebase_config !== 'undefined') {
+                        config = JSON.parse(__firebase_config);
+                    } else if (Object.keys(manualFirebaseConfig).length > 0) {
+                        config = manualFirebaseConfig;
+                    } else {
+                        const savedConfig = localStorage.getItem('user_firebase_config');
+                        if (savedConfig) config = JSON.parse(savedConfig);
+                    }
+
+                    if (config) {
+                        setupFirebase(config);
+                    } else {
+                        loadLocalData();
+                    }
+                };
+
+                const setupFirebase = async (config) => {
+                    try {
+                        const app = initializeApp(config);
+                        const auth = getAuth(app);
+                        db = getFirestore(app);
+                        
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                             // Custom token flow if needed
+                        } else {
+                             await signInAnonymously(auth);
+                        }
+
+                        firebaseStatus.value = 'connected';
+                        
+                        const docRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'trip_data', 'main');
+                        
+                        unsubscribeSnapshot = onSnapshot(docRef, (docSnap) => {
+                            if (docSnap.exists()) {
+                                const data = docSnap.data();
+                                isRemoteUpdate = true;
+                                if(data.appSettings) {
+                                     appSettings.value = data.appSettings;
+                                     showSetupWizard.value = false; 
+                                }
+                                if(data.itinerary) itinerary.value = data.itinerary;
+                                if(data.members) members.value = data.members;
+                                if(data.expenses) expenses.value = data.expenses;
+                                if(data.preparationList) preparationList.value = data.preparationList;
+                                if(data.notes) notes.value = data.notes;
+                                if(data.exchangeRate) exchangeRate.value = data.exchangeRate;
+                                
+                                fetchWeather();
+                                
+                                nextTick(() => { isRemoteUpdate = false; });
+                            } else {
+                                loadLocalData();
+                            }
+                        }, (err) => {
+                            console.error("Firebase Sync Error", err);
+                            firebaseStatus.value = 'error';
+                            firebaseErrorMessage.value = err.message;
+                            if(err.message.toLowerCase().includes('permission') || err.code === 'permission-denied') {
+                                firebasePermissionDenied.value = true;
+                                showPermissionHelp.value = true;
+                            }
+                        });
+
+                    } catch (e) {
+                        console.error("Firebase Setup Error", e);
+                        firebaseStatus.value = 'error';
+                        firebaseErrorMessage.value = e.message;
+                        loadLocalData(); 
+                    }
+                };
+
+                const saveConfig = () => {
+                    // Remove JS variable declaration if pasted
+                    let cleanConfig = configInput.value.trim();
+                    // Try to find object part
+                    const firstBrace = cleanConfig.indexOf('{');
+                    const lastBrace = cleanConfig.lastIndexOf('}');
+                    if (firstBrace !== -1 && lastBrace !== -1) {
+                        cleanConfig = cleanConfig.substring(firstBrace, lastBrace + 1);
+                    }
+
+                    try {
+                        // Allow non-strict JSON (keys without quotes) by simple evaluation if JSON.parse fails
+                        // But for security, let's try to be strict or provide a simple parser
+                        // Actually, users might paste 'apiKey: "..."', which isn't valid JSON.
+                        // Let's try a simple trick for convenience:
+                        const config = JSON.parse(cleanConfig);
+                        localStorage.setItem('user_firebase_config', JSON.stringify(config));
+                        location.reload();
+                    } catch (e) {
+                         // If JSON parse fails, try to use Function constructor (safe-ish for config object)
+                         try {
+                            const config = new Function('return ' + cleanConfig)();
+                            localStorage.setItem('user_firebase_config', JSON.stringify(config));
+                            location.reload();
+                         } catch(e2) {
+                            alert('格式錯誤，請只貼上 { ... } 內容');
+                         }
+                    }
+                };
+
+                const loadLocalData = () => {
+                    const saved = localStorage.getItem('travel_universal_v1');
+                    if (saved) {
+                        try {
+                            const data = JSON.parse(saved);
+                            if(data.appSettings) appSettings.value = data.appSettings;
+                            itinerary.value = data.itinerary || [];
+                            members.value = data.members || ['我', '朋友'];
+                            expenses.value = data.expenses || [];
+                            notes.value = data.notes || '';
+                            exchangeRate.value = data.exchangeRate || 0.215;
+                            preparationList.value = data.preparationList || [];
+                            showSetupWizard.value = false;
+                            fetchWeather();
+                        } catch (e) {
+                            console.error("Data parse error", e);
+                            showSetupWizard.value = true;
+                        }
+                    } else {
+                         showSetupWizard.value = true;
+                    }
+                };
+
+                let saveTimeout = null;
+                const saveData = (force = false) => {
+                    if (isRemoteUpdate && !force) return;
+                    
+                    const data = {
+                        appSettings: appSettings.value,
+                        itinerary: itinerary.value,
+                        members: members.value,
+                        expenses: expenses.value,
+                        notes: notes.value,
+                        exchangeRate: exchangeRate.value,
+                        rateLastUpdated: rateLastUpdated.value,
+                        preparationList: preparationList.value
+                    };
+                    localStorage.setItem('travel_universal_v1', JSON.stringify(data));
+
+                    if (firebaseStatus.value === 'connected' && db && !firebasePermissionDenied.value) {
+                        firebaseStatus.value = 'saving';
+                        clearTimeout(saveTimeout);
+                        saveTimeout = setTimeout(async () => {
+                            try {
+                                const docRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'trip_data', 'main');
+                                await setDoc(docRef, data, { merge: true });
+                                firebaseStatus.value = 'connected';
+                            } catch (e) {
+                                console.error("Save Error", e);
+                                firebaseStatus.value = 'error';
+                                if(e.message.toLowerCase().includes('permission') || e.code === 'permission-denied') {
+                                    firebasePermissionDenied.value = true;
+                                    showPermissionHelp.value = true;
+                                }
+                            }
+                        }, 1000); 
+                    }
+                };
+
+                watch([itinerary, members, expenses, notes, exchangeRate, preparationList, appSettings], () => saveData(), { deep: true });
+
+                // Helpers
+                const getWeatherIconClass = (code) => {
+                    if (code === 0) return 'fa-solid fa-sun text-orange-400';
+                    if (code >= 1 && code <= 3) return 'fa-solid fa-cloud-sun text-gray-400';
+                    if (code >= 45 && code <= 48) return 'fa-solid fa-smog text-gray-400';
+                    if (code >= 51 && code <= 67) return 'fa-solid fa-cloud-rain text-blue-400';
+                    if (code >= 71 && code <= 77) return 'fa-solid fa-snowflake text-cyan-300';
+                    if (code >= 95) return 'fa-solid fa-bolt text-yellow-500';
+                    return 'fa-solid fa-cloud text-gray-300';
+                };
+                
+                const currentDay = computed(() => {
+                    if (!itinerary.value || itinerary.value.length === 0 || !itinerary.value[selectedDayIndex.value]) {
+                        return { date: '', title: '', activities: [] };
+                    }
+                    return itinerary.value[selectedDayIndex.value];
+                });
+                const sortedExpenses = computed(() => [...expenses.value].reverse());
+                const totalExpense = computed(() => expenses.value.reduce((sum, e) => sum + e.amount, 0));
+                
+                const debts = computed(() => {
+                    let balances = {};
+                    members.value.forEach(m => balances[m] = 0);
+                    expenses.value.forEach(exp => {
+                        const paid = exp.amount;
+                        const splitCount = exp.beneficiaries.length; 
+                        if(splitCount === 0) return;
+                        const splitAmount = paid / splitCount; 
+                        balances[exp.payer] = (balances[exp.payer] || 0) + paid;
+                        exp.beneficiaries.forEach(b => { balances[b] = (balances[b] || 0) - splitAmount; });
+                    });
+                    let debtors = [], creditors = [];
+                    for (const [m, amt] of Object.entries(balances)) {
+                        if (amt < -1) debtors.push({ name: m, amount: amt });
+                        if (amt > 1) creditors.push({ name: m, amount: amt });
+                    }
+                    debtors.sort((a, b) => a.amount - b.amount); 
+                    creditors.sort((a, b) => b.amount - a.amount);
+                    let result = [], i = 0, j = 0;
+                    while (i < debtors.length && j < creditors.length) {
+                        let debtor = debtors[i], creditor = creditors[j];
+                        let amount = Math.min(Math.abs(debtor.amount), creditor.amount); 
+                        amount = Math.round(amount);
+                        if (amount > 0) result.push({ from: debtor.name, to: creditor.name, amount: amount });
+                        debtor.amount += amount; creditor.amount -= amount;
+                        if (Math.abs(debtor.amount) < 1) i++; if (creditor.amount < 1) j++;
+                    }
+                    return result;
+                });
+
+                const switchDay = (idx) => { selectedDayIndex.value = idx; };
+                const addDay = () => {
+                    let nextDate = '';
+                    if(itinerary.value.length > 0 && itinerary.value[itinerary.value.length-1].date) {
+                        const d = new Date(itinerary.value[itinerary.value.length-1].date);
+                        d.setDate(d.getDate()+1);
+                        nextDate = d.toISOString().split('T')[0];
+                    }
+                    itinerary.value.push({ id: Date.now(), date: nextDate, title: `Day ${itinerary.value.length + 1}`, activities: [] });
+                };
+                const removeDay = (idx) => { if(confirm('刪除?')) itinerary.value.splice(idx, 1); };
+                const addActivity = () => { 
+                    if(currentDay.value && currentDay.value.activities) { 
+                        currentDay.value.activities.push({ id: Date.now(), time: '12:00', place: '', note: '' }); 
+                    }
+                };
+                const removeActivity = (idx) => { 
+                    if(currentDay.value && currentDay.value.activities) {
+                        currentDay.value.activities.splice(idx, 1); 
+                    }
+                };
+                
+                const formatDate = (d) => d ? `${parseInt(d.split('-')[1])}/${parseInt(d.split('-')[2])}` : '未定';
+                const formatNumber = (n) => n.toLocaleString();
+                const getCategoryIcon = (p, n) => {
+                    const t = (p+n).toLowerCase();
+                    if(t.match(/飛機|航班|機場|flight|airport/)) return 'fa-solid fa-plane';
+                    if(t.match(/吃|餐|飯|麵|食|酒|茶|肉|魚|燒|烤|炸|拉麵|壽司|牛|豬|雞|cafe|coffee|甜點/)) return 'fa-solid fa-utensils';
+                    if(t.match(/車|站|jr|地鐵|train|metro|haruka/)) return 'fa-solid fa-train-subway';
+                    if(t.match(/店|宿|hotel|check|民泊/)) return 'fa-solid fa-hotel';
+                    if(t.match(/買|購|shop|藥妝|百貨|donki/)) return 'fa-solid fa-bag-shopping';
+                    return 'fa-solid fa-location-dot';
+                };
+                const getWeatherForPlace = () => '18';
+                const getTransitIconClass = (m) => ({train:'fa-solid fa-train-subway', bus:'fa-solid fa-bus', walk:'fa-solid fa-person-walking', taxi:'fa-solid fa-taxi'}[m] || 'fa-solid fa-plus');
+                const getGoogleMapsLink = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p)}`;
+                const getGoogleSearchLink = (p) => `https://www.google.com/search?q=${encodeURIComponent(p)}`;
+
+                const openTransitModal = (act, idx) => { 
+                    currentTransitActivity.value = act; 
+                    // Safe navigation for next place
+                    currentTransitNextPlace.value = (currentDay.value.activities && currentDay.value.activities[idx+1]) ? currentDay.value.activities[idx+1].place : ''; 
+                    tempTransitText.value = act.transit?.text||''; 
+                    showTransitModal.value = true; 
+                };
+                const closeTransitModal = () => showTransitModal.value = false;
+                const setTransitMode = (m) => { if(currentTransitActivity.value) { if(!currentTransitActivity.value.transit) currentTransitActivity.value.transit={}; currentTransitActivity.value.transit.mode=m; }};
+                const appendTransitText = (t) => tempTransitText.value += ' ' + t;
+                const saveTransit = () => { if(currentTransitActivity.value) { if(!currentTransitActivity.value.transit) currentTransitActivity.value.transit={}; currentTransitActivity.value.transit.text=tempTransitText.value; saveData(); } closeTransitModal(); };
+                const clearTransit = () => { if(currentTransitActivity.value) currentTransitActivity.value.transit = {mode:'', text:''}; saveData(); closeTransitModal(); };
+
+                const openAIItineraryModal = () => { aiInput.value=''; aiModalOpen.value=true; };
+                const generateItinerary = async () => { /* AI Logic Placeholder */ aiModalOpen.value=false; };
+                const parseExpense = async () => { /* AI Logic Placeholder */ };
+
+                const addExpense = () => { 
+                    if(!newExpense.value.title || !newExpense.value.amount) return; 
+                    expenses.value.push({id:Date.now(), ...newExpense.value}); 
+                    newExpense.value = {title:'', amount:'', payer:members.value[0], beneficiaries:[...members.value]}; 
+                    showExpenseModal.value=false; 
+                };
+                const deleteExpense = (id) => { if(confirm('刪除?')) expenses.value = expenses.value.filter(e=>e.id!==id); };
+                const toggleBeneficiary = (m) => { const idx = newExpense.value.beneficiaries.indexOf(m); if(idx===-1) newExpense.value.beneficiaries.push(m); else if(newExpense.value.beneficiaries.length>1) newExpense.value.beneficiaries.splice(idx,1); };
+                const addMember = () => { if(newMemberName.value && !members.value.includes(newMemberName.value)) { members.value.push(newMemberName.value); newMemberName.value=''; }};
+                const removeMember = (idx) => { members.value.splice(idx, 1); };
+
+                const addPreparationItem = () => { if(newPrepItem.value) { preparationList.value.push({id:Date.now(), text:newPrepItem.value, checked:false}); newPrepItem.value=''; }};
+                const togglePreparationItem = (item) => item.checked = !item.checked;
+                const deletePreparationItem = (id) => preparationList.value = preparationList.value.filter(i=>i.id!==id);
+                const preparationProgress = computed(() => { const c = preparationList.value.filter(i=>i.checked).length; return preparationList.value.length ? Math.round(c/preparationList.value.length*100) : 0; });
+
+                const fetchWeather = async () => {
+                    // Use app settings lat/lon
+                    if (usingLocalWeather.value) return; 
+                    try {
+                        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${appSettings.value.lat}&longitude=${appSettings.value.lon}&hourly=temperature_2m,weathercode&timezone=auto`);
+                        const data = await res.json();
+                        if(data && data.hourly) weatherData.value.hourly = data.hourly;
+                    } catch (e) { console.error("Weather error", e); }
+                };
+                
+                const fetchLocalWeather = () => {
+                    if (!navigator.geolocation) { usingLocalWeather.value = false; return; }
+                    locationLoading.value = true;
+                    
+                    // Safety timeout for geolocation
+                    const safetyTimer = setTimeout(() => {
+                        if(locationLoading.value) {
+                            locationLoading.value = false;
+                            usingLocalWeather.value = false;
+                        }
+                    }, 8000);
+
+                    navigator.geolocation.getCurrentPosition(async (pos) => {
+                        clearTimeout(safetyTimer);
+                        try {
+                            const { latitude, longitude } = pos.coords;
+                            const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&hourly=temperature_2m,weathercode&timezone=auto`);
+                            const wData = await wRes.json();
+                            const gRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=10&accept-language=zh-TW`);
+                            const gData = await gRes.json();
+                            const name = gData.address.city || gData.address.town || '目前位置';
+                            if (wData && wData.hourly) {
+                                weatherData.value.local = { name: name };
+                                weatherData.value.hourly = wData.hourly;
+                                usingLocalWeather.value = true;
+                            }
+                        } catch (e) { usingLocalWeather.value = false; } finally { locationLoading.value = false; }
+                    }, () => { 
+                        clearTimeout(safetyTimer);
+                        locationLoading.value = false; usingLocalWeather.value = false; 
+                    }, { enableHighAccuracy: false, timeout: 10000 });
+                };
+
+                const handleWeatherClick = () => {
+                    if (!usingLocalWeather.value) fetchLocalWeather();
+                    else { usingLocalWeather.value = false; fetchWeather(); }
+                };
+
+                const currentDayHourlyWeather = computed(() => {
+                    if (!weatherData.value.hourly || !weatherData.value.hourly.time) return [];
+                    const selectedDate = currentDay.value.date;
+                    if (!selectedDate) return [];
+                    const indices = [];
+                    weatherData.value.hourly.time.forEach((t, i) => { if (t.startsWith(selectedDate)) indices.push(i); });
+                    return indices.map(i => {
+                        const timeFull = weatherData.value.hourly.time[i];
+                        const temp = Math.round(weatherData.value.hourly.temperature_2m[i]);
+                        const code = weatherData.value.hourly.weathercode[i];
+                        return { timeStr: timeFull.split('T')[1].substring(0, 5), temp, code };
+                    });
+                });
+
+                const weatherLocationName = computed(() => usingLocalWeather.value && weatherData.value.local ? weatherData.value.local.name : (appSettings.value.destination || '目的地'));
+
+                // Removed map toggle and map functions
+                const toggleMapMode = () => {}; 
+
+                onMounted(() => initApp());
+
+                return {
+                    currentTab, showExpenseModal, showMemberModal, showTransitModal, showConfigModal, aiModalOpen, showPermissionHelp, showSetupWizard,
+                    itinerary, members, expenses, preparationList, notes, exchangeRate, appSettings,
+                    selectedDayIndex, viewMode, mapLoading, weatherData, showLocalWeather, locationLoading, locationError, usingLocalWeather,
+                    aiInput, aiLoading, aiExpenseInput, rateLoading, rateLastUpdated,
+                    firebaseStatus, configInput, firebaseErrorMessage, showErrorDetails,
+                    currentDay, currentDayHourlyWeather, weatherLocationName, 
+                    newExpense, newMemberName, newPrepItem, tempTransitText, currentTransitActivity, currentTransitNextPlace,
+                    debts, sortedExpenses, totalExpense, preparationProgress,
+                    setupLoading, setupDestination, setupDate,
+                    addDay, removeDay, addActivity, removeActivity, switchDay,
+                    addExpense, deleteExpense, toggleBeneficiary, addMember, removeMember,
+                    openTransitModal, closeTransitModal, setTransitMode, saveTransit, clearTransit, appendTransitText,
+                    addPreparationItem, togglePreparationItem, deletePreparationItem,
+                    openAIItineraryModal, generateItinerary, parseExpense,
+                    toggleMapMode, handleWeatherClick, fetchExchangeRate, resetData, saveConfig, initializeTrip,
+                    formatDate, formatNumber, getCategoryIcon, getWeatherIconClass, getWeatherForPlace, getTransitIconClass, getGoogleMapsLink, getGoogleSearchLink
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
